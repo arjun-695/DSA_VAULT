@@ -1,6 +1,17 @@
 export type Difficulty = "Easy" | "Medium" | "Hard";
 export type ProblemProgress = "Not started" | "Attempted" | "Review" | "Mastered";
-export type ReviewFrequency = "Daily" | "Weekly" | "Monthly" | "Null";
+export type ReviewFrequency = "Daily" | "Weekly" | "Weekend" | "Monthly" | "Null";
+export type WeekendRevisionDay = "Saturday" | "Sunday";
+export type RevisionOutcome = "review_again" | "mastered" | "attempted";
+
+export type PlatformName =
+  | "LeetCode"
+  | "CodeChef"
+  | "CodeForces"
+  | "AtCoder"
+  | "GeeksforGeeks"
+  | "HackerRank"
+  | "Other";
 
 export type Problem = {
   id?: number;
@@ -19,6 +30,9 @@ export type Problem = {
   companies: string;
   review_frequency: ReviewFrequency;
   next_review_date: string | null;
+  revision_count?: number;
+  last_reviewed_date?: string | null;
+  updated_at?: string;
 };
 
 export type Todo = {
@@ -45,6 +59,7 @@ export type UserSettings = {
   dailyIntervalDays: number;
   weeklyIntervalDays: number;
   monthlyIntervalDays: number;
+  weekendRevisionDay?: WeekendRevisionDay;
   compactTableView: boolean;
   themeMode: "light" | "dark" | "system";
   profiles?: UserProfiles;
@@ -57,6 +72,15 @@ export type ProblemGroup = {
   category: string;
   problemIds: number[];
   created_at: string;
+};
+
+export type VaultData = {
+  version: number;
+  initialized: boolean;
+  updatedAt: string;
+  problems: Problem[];
+  groups: ProblemGroup[];
+  settings: UserSettings;
 };
 
 export type PlatformStats = {
@@ -80,4 +104,18 @@ export type UpcomingContest = {
   end_time: string;
   duration: number;
   url: string;
+};
+
+export type WeekendRevisionReport = {
+  referenceDate: string;
+  isWeekend: boolean;
+  weekendWindow: {
+    weekStart: string;
+    saturday: string;
+    sunday: string;
+  };
+  overdue: Problem[];
+  dueThisWeekend: Problem[];
+  solvedThisWeek: Problem[];
+  totalToRevise: number;
 };

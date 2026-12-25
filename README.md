@@ -78,13 +78,47 @@ DSA Vault implements the **Ebbinghaus Forgetting Curve** model to ensure you nev
 </p>
 
 ### 🔄 Revision Workflow
-1. **Problem Logged**: You solve a problem (e.g., *Two Sum*) and assign a review frequency (**Daily**, **Weekly**, or **Monthly**).
+1. **Problem Logged**: You solve a problem (e.g., *Two Sum* or an *AtCoder ABC* task) and assign a review frequency (**Weekend**, **Daily**, **Weekly**, or **Monthly**).
 2. **Automated Calculation**:
+   - `Weekend`: Next review lands on the upcoming **Saturday** (or **Sunday**, configurable in Settings)
    - `Daily`: Next review in **+1 day**
    - `Weekly`: Next review in **+7 days**
    - `Monthly`: Next review in **+30 days**
-3. **Due Notification**: When a problem reaches its review date, it automatically appears in **Today's Revision Todos**.
-4. **Mastery Progression**: Solved reviews increase retention strength until the problem reaches **Mastered** status.
+3. **Due Notification & Weekend Queue**: When a problem reaches its review date, it appears in **Today's Todos** and the **Weekend Revision Queue** on the Dashboard.
+4. **Mastery Progression**: Solved reviews increase retention strength (`revision_count` + `last_reviewed_date`) until the problem reaches **Mastered** status.
+
+---
+
+## 🔌 Shared Storage & MCP Server
+
+DSA Vault persists problems in a shared local file (`~/.dsa-vault/vault.json`, overridable via `DSA_VAULT_DATA_FILE`) backed by `/api/vault`, `/api/problems`, and `/api/revision/weekend`, while keeping `localStorage` and Dexie.js as client offline caches.
+
+### Build & Run the MCP Server
+```bash
+npm install
+npm run build:mcp
+npm run mcp
+```
+
+### Connect to Antigravity / MCP Clients (`mcp_config.json`)
+```json
+{
+  "mcpServers": {
+    "dsa-vault": {
+      "command": "node",
+      "args": ["/path/to/DSA_VAULT/mcp/dist/index.cjs"]
+    }
+  }
+}
+```
+
+Available MCP tools:
+- `add_problem` / `batch_add_problems` — Log solved problems from AtCoder, LeetCode, CodeForces, CodeChef, etc. on their solve date (`date_solved`), defaulting to `Weekend` revision.
+- `list_problems` / `update_problem` / `delete_problem` — Query and maintain the vault.
+- `get_weekend_revision_problems` / `get_due_problems` — Fetch overdue, weekend-due, and weekly problems for revision digests.
+- `mark_problem_revised` — Record weekend revision outcomes (`review_again`, `mastered`, `attempted`) with dated notes.
+- `sync_atcoder_daily` — Import completed Java solutions from a local `atcoder-daily-dsa` directory on each contest folder's date.
+- `manage_groups` / `get_vault_stats` — Organize problem groups and inspect stats.
 
 ---
 
@@ -95,9 +129,10 @@ DSA Vault implements the **Ebbinghaus Forgetting Curve** model to ensure you nev
 
 ### 1. Clone &amp; Install Dependencies
 ```bash
-git clone https://github.com/your-username/dsa-vault.git
-cd dsa-vault
+git clone https://github.com/arjun-695/DSA_VAULT.git
+cd DSA_VAULT
 npm install
+npm run build:mcp
 ```
 
 ### 2. Run Development Server
@@ -105,7 +140,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser. The app initializes with sample DSA problems so you can start testing immediately!
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ---
 
@@ -119,7 +154,8 @@ Open [http://localhost:3000](http://localhost:3000) in your browser. The app ini
 - **Framework**: [Next.js 15 (App Router)](https://nextjs.org/)
 - **Frontend Logic**: [React 19](https://react.dev/) + [TypeScript 5.7](https://www.typescriptlang.org/)
 - **State Management**: [Zustand 5](https://github.com/pmndrs/zustand)
-- **Local Database**: [Dexie.js](https://dexie.org/) (IndexedDB wrapper)
+- **Local & Shared Persistence**: File-backed Vault API (`~/.dsa-vault/vault.json`) + [Dexie.js](https://dexie.org/) / LocalStorage
+- **MCP Integration**: [@modelcontextprotocol/sdk](https://modelcontextprotocol.io/) (Stdio transport)
 - **Data Visualization**: [@visx](https://airbnb.io/visx/) heatmap &amp; chart tools
 - **Analytics & Insights**: [@vercel/analytics](https://vercel.com/analytics) + [@vercel/speed-insights](https://vercel.com/speed-insights)
 - **Styling**: [Tailwind CSS 3.4](https://tailwindcss.com/) + [Lucide Icons](https://lucide.dev/)

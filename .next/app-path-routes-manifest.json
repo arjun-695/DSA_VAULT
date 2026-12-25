@@ -1,6 +1,0 @@
-{
-  "/api/contests/route": "/api/contests",
-  "/api/profiles/route": "/api/profiles",
-  "/_not-found/page": "/_not-found",
-  "/page": "/"
-}
