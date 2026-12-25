@@ -5,11 +5,15 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:mcp": "esbuild mcp/src/index.ts --bundle --platform=node --format=cjs --packages=external --outfile=mcp/dist/index.cjs && esbuild mcp/src/cli.ts --bundle --platform=node --format=cjs --packages=external --outfile=mcp/dist/cli.cjs",
+    "mcp": "node mcp/dist/index.cjs",
+    "test": "esbuild tests/vault.test.ts --bundle --platform=node --format=cjs --packages=external --outfile=.tmp-vault-test.cjs && node --test .tmp-vault-test.cjs && node -e \"require('fs').rmSync('.tmp-vault-test.cjs',{force:true})\"",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@number-flow/react": "^0.6.2",
     "@tanstack/react-table": "^8.20.5",
     "@vercel/analytics": "^2.0.1",
@@ -29,6 +33,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^3.6.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
@@ -36,6 +41,7 @@
     "@types/react": "^19.0.3",
     "@types/react-dom": "^19.0.2",
     "autoprefixer": "^10.4.20",
+    "esbuild": "^0.28.2",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2"

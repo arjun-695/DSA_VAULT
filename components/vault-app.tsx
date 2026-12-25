@@ -8,8 +8,9 @@ import {
   SlidersHorizontal, Sparkles, StickyNote, Sun, Target, Trash2, Trophy, Upload, User, X
 } from "lucide-react";
 import { useVaultStore } from "@/store/use-vault-store";
-import { dateKey } from "@/lib/revision";
-import type { Difficulty, PlatformStats, Problem, ProblemGroup, ProblemProgress, ReviewFrequency, UpcomingContest, UserProfiles, UserSettings } from "@/lib/types";
+import { detectPlatform } from "@/lib/platforms";
+import { buildWeekendRevisionReport, dateKey } from "@/lib/revision";
+import type { Difficulty, PlatformStats, Problem, ProblemGroup, ProblemProgress, ReviewFrequency, UpcomingContest, UserProfiles, UserSettings, WeekendRevisionDay } from "@/lib/types";
 import {
   HeatmapCells,
   HeatmapChart,
@@ -41,9 +42,23 @@ export function VaultApp() {
   const [viewingProblem, setViewingProblem] = useState<Problem | null>(null);
   const [deletingProblem, setDeletingProblem] = useState<Problem | null>(null);
   const [query, setQuery] = useState("");
-  const { load, hydrated, problems, settings, updateSettings } = useVaultStore();
+  const { load, hydrated, problems, settings, serverSynced, updateSettings } = useVaultStore();
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onFocus = () => { void load(); };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load]);
 
   // Apply dark mode class to html element
   useEffect(() => {
@@ -72,6 +87,7 @@ export function VaultApp() {
         setView={setView}
         mobileNav={mobileNav}
         collapsed={sidebarCollapsed}
+        serverSynced={serverSynced}
         onClose={() => setMobileNav(false)}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
@@ -183,6 +199,7 @@ function Sidebar({
   setView,
   mobileNav,
   collapsed,
+  serverSynced,
   onClose,
   onToggleCollapse
 }: {
@@ -190,6 +207,7 @@ function Sidebar({
   setView: (view: View) => void;
   mobileNav: boolean;
   collapsed: boolean;
+  serverSynced: boolean;
   onClose: () => void;
   onToggleCollapse: () => void;
 }) {
@@ -233,37 +251,15 @@ function Sidebar({
       <div className={`border-t border-line dark:border-[#27272a] py-4 text-xs text-muted ${collapsed ? "px-2 text-center" : "px-6"}`}>
         {!collapsed ? (
           <>
-            <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-green" />Local storage active</div>
-            <div className="mt-1 font-mono text-[9px]">LocalStorage · Client Side ($0 DB)</div>
+            <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-green" />{serverSynced ? "Vault File + MCP Synced" : "Local storage active"}</div>
+            <div className="mt-1 font-mono text-[9px]">{serverSynced ? "Shared Vault · Live API + Local" : "LocalStorage · Client Side ($0 DB)"}</div>
           </>
         ) : (
-          <span className="h-2.5 w-2.5 rounded-full bg-green inline-block" title="LocalStorage Active" />
+          <span className="h-2.5 w-2.5 rounded-full bg-green inline-block" title={serverSynced ? "Shared Vault Active" : "LocalStorage Active"} />
         )}
       </div>
     </aside>
   </>;
-}
-
-export function detectPlatform(url: string, explicitPlatform?: string): "LeetCode" | "CodeChef" | "CodeForces" | "AtCoder" | "GeeksforGeeks" | "HackerRank" | "Other" {
-  if (explicitPlatform && explicitPlatform.trim()) {
-    const lower = explicitPlatform.toLowerCase();
-    if (lower.includes("leetcode")) return "LeetCode";
-    if (lower.includes("codechef")) return "CodeChef";
-    if (lower.includes("codeforce")) return "CodeForces";
-    if (lower.includes("atcoder")) return "AtCoder";
-    if (lower.includes("geeks") || lower.includes("gfg")) return "GeeksforGeeks";
-    if (lower.includes("hackerrank")) return "HackerRank";
-  }
-
-  const u = (url || "").toLowerCase();
-  if (u.includes("leetcode.com") || u.includes("leetcode.cn")) return "LeetCode";
-  if (u.includes("codechef.com")) return "CodeChef";
-  if (u.includes("codeforces.com") || u.includes("codeforces.ru")) return "CodeForces";
-  if (u.includes("atcoder.jp")) return "AtCoder";
-  if (u.includes("geeksforgeeks.org")) return "GeeksforGeeks";
-  if (u.includes("hackerrank.com")) return "HackerRank";
-
-  return "Other";
 }
 
 function PlatformIcon({ platform, url }: { platform?: string; url: string }) {
@@ -357,9 +353,34 @@ const heatmapLevelStylesDark = [
 ] as const;
 
 function Dashboard({ onNavigate, onAddProblem, onViewNotes, query }: { onNavigate: (view: View) => void; onAddProblem: () => void; onViewNotes: (p: Problem) => void; query: string }) {
-  const { problems, todos, settings, toggleProblem } = useVaultStore();
+  const { problems, todos, settings, toggleProblem, markRevised } = useVaultStore();
+  const [queueMode, setQueueMode] = useState<"today" | "weekend">("today");
   const masteredCount = problems.filter((p) => p.progress === "Mastered").length;
-  const filteredTodos = todos.filter((todo) => `${todo.title} ${todo.subtitle}`.toLowerCase().includes(query.toLowerCase()));
+  const weekendReport = useMemo(() => buildWeekendRevisionReport(problems, dateKey()), [problems]);
+  const weekendTodos = useMemo(() => {
+    const seen = new Set<number>();
+    const combined = [...weekendReport.overdue, ...weekendReport.dueThisWeekend, ...weekendReport.solvedThisWeek];
+    return combined
+      .filter((p) => {
+        if (!p.id || seen.has(p.id)) return false;
+        seen.add(p.id);
+        return true;
+      })
+      .map((problem) => ({
+        kind: "problem" as const,
+        id: problem.id!,
+        title: problem.name,
+        subtitle: `${detectPlatform(problem.url, problem.platform)} · ${problem.topic} · ${problem.difficulty}`,
+        meta: problem.next_review_date && problem.next_review_date < weekendReport.weekendWindow.saturday
+          ? "Overdue"
+          : problem.next_review_date && problem.next_review_date <= weekendReport.weekendWindow.sunday
+            ? "This Weekend"
+            : "This Week",
+        href: problem.url
+      }));
+  }, [weekendReport]);
+  const activeTodos = queueMode === "weekend" ? weekendTodos : todos;
+  const filteredTodos = activeTodos.filter((todo) => `${todo.title} ${todo.subtitle}`.toLowerCase().includes(query.toLowerCase()));
 
   const isDark = settings.themeMode === "dark";
   const heatmapStyles = isDark ? heatmapLevelStylesDark : heatmapLevelStylesLight;
@@ -453,7 +474,7 @@ function Dashboard({ onNavigate, onAddProblem, onViewNotes, query }: { onNavigat
 
     <div className="grid grid-cols-2 border border-line dark:border-[#27272a] bg-white dark:bg-[#121214] md:grid-cols-4">
       <Stat label="Problems logged" value={String(problems.length)} detail="Your working set" icon={Code2} />
-      <Stat label="Due today" value={String(todos.length)} detail={todos.length ? "Ready for review" : "Queue is clear"} icon={Target} accent />
+      <Stat label="Due today" value={String(todos.length)} detail={weekendReport.totalToRevise ? `${weekendReport.totalToRevise} queued for weekend` : "Queue is clear"} icon={Target} accent />
       <Stat label="Current streak" value={`${currentStreak} days`} detail={`Active days: ${activeDaysCount}`} icon={Flame} />
       <Stat label="Mastered" value={String(masteredCount)} detail={`${problems.length ? Math.round((masteredCount / problems.length) * 100) : 0}% of vault`} icon={Trophy} />
     </div>
@@ -503,22 +524,45 @@ function Dashboard({ onNavigate, onAddProblem, onViewNotes, query }: { onNavigat
 
     <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
       <section className="border border-line dark:border-[#27272a] bg-white dark:bg-[#121214]">
-        <div className="flex items-center justify-between border-b border-line dark:border-[#27272a] bg-[#f3f3f3] dark:bg-[#18181b] px-5 py-4">
-          <div><h3 className="font-display text-xl text-ink dark:text-white">Today&apos;s Todos</h3><p className="mt-0.5 text-xs text-muted">Spaced repetition revision queue.</p></div>
-          <button onClick={() => onNavigate("problems")} className="flex items-center gap-1 text-xs text-muted hover:text-ink dark:hover:text-white">View tracker <ArrowUpRight size={14} /></button>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line dark:border-[#27272a] bg-[#f3f3f3] dark:bg-[#18181b] px-5 py-4">
+          <div>
+            <h3 className="font-display text-xl text-ink dark:text-white">{queueMode === "weekend" ? "Weekend Revision Queue" : "Today's Todos"}</h3>
+            <p className="mt-0.5 text-xs text-muted">
+              {queueMode === "weekend"
+                ? `Sat ${weekendReport.weekendWindow.saturday} – Sun ${weekendReport.weekendWindow.sunday}`
+                : "Spaced repetition revision queue."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex border border-line dark:border-[#27272a] bg-white dark:bg-[#121214] p-0.5 text-[11px]">
+              <button
+                onClick={() => setQueueMode("today")}
+                className={`px-2.5 py-1 transition ${queueMode === "today" ? "bg-ink dark:bg-white text-white dark:text-ink font-medium" : "text-muted hover:text-ink dark:hover:text-white"}`}
+              >
+                Today ({todos.length})
+              </button>
+              <button
+                onClick={() => setQueueMode("weekend")}
+                className={`px-2.5 py-1 transition ${queueMode === "weekend" ? "bg-ink dark:bg-white text-white dark:text-ink font-medium" : "text-muted hover:text-ink dark:hover:text-white"}`}
+              >
+                Weekend ({weekendTodos.length})
+              </button>
+            </div>
+            <button onClick={() => onNavigate("problems")} className="flex items-center gap-1 text-xs text-muted hover:text-ink dark:hover:text-white">View tracker <ArrowUpRight size={14} /></button>
+          </div>
         </div>
         <div className="divide-y divide-line dark:divide-[#27272a]">
           {filteredTodos.length ? filteredTodos.map((todo) => (
             <TodoRow
               key={`${todo.kind}-${todo.id}`}
               todo={todo}
-              onToggle={() => toggleProblem(todo.id)}
+              onToggle={() => (queueMode === "weekend" ? markRevised(todo.id, "review_again") : toggleProblem(todo.id))}
               onViewDetails={() => {
                 const target = problems.find((p) => p.id === todo.id);
                 if (target) onViewNotes(target);
               }}
             />
-          )) : <EmptyState icon={Check} title="Nothing due today" detail="Your review queue is clear. Log a problem to start tracking." action={onAddProblem} actionLabel="Log first problem" />}
+          )) : <EmptyState icon={Check} title={queueMode === "weekend" ? "Weekend queue is clear" : "Nothing due today"} detail="Your review queue is clear. Log a problem to start tracking." action={onAddProblem} actionLabel="Log first problem" />}
         </div>
       </section>
 
@@ -1638,7 +1682,7 @@ function AddToGroupsQuickModal({ problem, onClose }: { problem: Problem; onClose
 }
 
 function ProblemDetailsModal({ problem, onClose, onEdit, onDelete }: { problem: Problem; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const { toggleProblem, groups, addProblemToGroup, removeProblemFromGroup } = useVaultStore();
+  const { toggleProblem, markRevised, groups, addProblemToGroup, removeProblemFromGroup } = useVaultStore();
   const [copied, setCopied] = useState(false);
 
   const copyNotes = () => {
@@ -1677,6 +1721,12 @@ function ProblemDetailsModal({ problem, onClose, onEdit, onDelete }: { problem: 
           <div><div className="font-mono text-[10px] uppercase text-muted">Next Review Date</div><div className="mt-1 font-mono text-ink dark:text-white">{problem.next_review_date || "None scheduled"}</div></div>
           <div><div className="font-mono text-[10px] uppercase text-muted">Time Spent</div><div className="mt-1 font-mono text-ink dark:text-white">{problem.time_spent || "N/A"}</div></div>
           <div><div className="font-mono text-[10px] uppercase text-muted">Date Solved</div><div className="mt-1 font-mono text-ink dark:text-white">{problem.date_solved}</div></div>
+          {(problem.revision_count !== undefined || problem.last_reviewed_date) && (
+            <>
+              <div><div className="font-mono text-[10px] uppercase text-muted">Revisions</div><div className="mt-1 font-mono text-ink dark:text-white">{problem.revision_count ?? 0}</div></div>
+              <div><div className="font-mono text-[10px] uppercase text-muted">Last Reviewed</div><div className="mt-1 font-mono text-ink dark:text-white">{problem.last_reviewed_date || "Not yet"}</div></div>
+            </>
+          )}
           {problem.companies && (
             <div className="col-span-2 md:col-span-4 border-t border-line/60 dark:border-[#27272a] pt-2 mt-1">
               <div className="font-mono text-[10px] uppercase text-muted">Companies</div>
@@ -1742,6 +1792,9 @@ function ProblemDetailsModal({ problem, onClose, onEdit, onDelete }: { problem: 
             <ArrowUpRight size={14} /> Open Problem Link
           </a>
           <div className="flex items-center gap-2">
+            <button onClick={() => void markRevised(problem.id!, "review_again")} className="border border-line dark:border-[#27272a] bg-white dark:bg-[#121214] px-3 py-2 text-xs text-ink dark:text-white hover:border-accent">
+              Mark Revised
+            </button>
             <button onClick={() => void toggleProblem(problem.id!)} className="border border-line dark:border-[#27272a] bg-white dark:bg-[#121214] px-3 py-2 text-xs text-ink dark:text-white hover:border-accent">
               {problem.progress === "Mastered" ? "Mark in Review" : "Mark Mastered"}
             </button>
@@ -1904,7 +1957,14 @@ function SettingsPage() {
           <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             <Field label="Default Review Frequency">
               <select value={form.defaultReviewFrequency} onChange={(e) => setForm({ ...form, defaultReviewFrequency: e.target.value as ReviewFrequency })}>
-                <option>Daily</option><option>Weekly</option><option>Monthly</option><option>Null</option>
+                <option>Weekend</option><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Null</option>
+              </select>
+            </Field>
+
+            <Field label="Weekend Revision Day">
+              <select value={form.weekendRevisionDay || "Saturday"} onChange={(e) => setForm({ ...form, weekendRevisionDay: e.target.value as WeekendRevisionDay })}>
+                <option value="Saturday">Saturday</option>
+                <option value="Sunday">Sunday</option>
               </select>
             </Field>
 
@@ -2125,7 +2185,7 @@ function ProblemForm({
 
           <Field label="Review frequency">
             <select value={form.review_frequency} onChange={(e) => update("review_frequency", e.target.value)}>
-              <option>Daily</option><option>Weekly</option><option>Monthly</option><option>Null</option>
+              <option>Weekend</option><option>Daily</option><option>Weekly</option><option>Monthly</option><option>Null</option>
             </select>
           </Field>
 
